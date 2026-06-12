@@ -1,0 +1,13 @@
+version: "3.9"
+
+services:
+  mindly-agent:
+    build: .
+    container_name: mindly-agent
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    stdin_open: true
+    tty: true

@@ -1,0 +1,119 @@
+import shlex
+from typing import Optional
+from rich.console import Console
+from rich.markdown import Markdown
+from rich.prompt import Prompt
+from rich.table import Table
+from src.agent import MindlyAgent
+from src.logger import logger
+
+console = Console()
+
+
+def print_welcome():
+    console.print("[bold cyan]🧠 Mindly — Conversation Agent with Memory[/bold cyan]")
+    console.print("Type [green]/help[/green] for commands, [red]/quit[/red] to exit.\n")
+
+
+def print_help():
+    table = Table(title="Commands")
+    table.add_column("Command", style="cyan")
+    table.add_column("Description", style="white")
+    table.add_row("/help", "Show this help")
+    table.add_row("/persona", "Switch persona")
+    table.add_row("/personas", "List available personas")
+    table.add_row("/forget <query>", "Forget memories matching query")
+    table.add_row("/forget_all", "Delete all your memories")
+    table.add_row("/whoami", "Show current user and persona")
+    table.add_row("/quit", "Exit")
+    console.print(table)
+
+
+def run_cli():
+    print_welcome()
+    user_id = Prompt.ask("[green]Enter your user ID (username)[/green]")
+    agent = MindlyAgent()
+    personas = agent.list_available_personas()
+    persona_id = personas[0]["id"]
+    console.print(f"\nWelcome, [bold]{user_id}[/bold]!")
+    console.print(f"Current persona: [yellow]{personas[0]['name']}[/yellow]")
+    console.print(f"Available personas: {', '.join(f'[cyan]{p[\"id\"]}[/cyan]' for p in personas)}")
+    console.print("Type [green]/persona <name>[/green] to switch.\n")
+
+    while True:
+        try:
+            user_input = Prompt.ask(f"[bold]{user_id}[/bold]")
+        except (EOFError, KeyboardInterrupt):
+            console.print("\n[red]Goodbye![/red]")
+            break
+
+        if not user_input.strip():
+            continue
+
+        if user_input.strip().startswith("/"):
+            cmd_parts = shlex.split(user_input.strip())
+            cmd = cmd_parts[0].lower()
+            args = cmd_parts[1:]
+
+            if cmd == "/quit":
+                console.print("[red]Goodbye![/red]")
+                break
+            elif cmd == "/help":
+                print_help()
+            elif cmd == "/personas":
+                for p in personas:
+                    console.print(f"  [cyan]{p['id']}[/cyan] — {p['name']}: {p['description']}")
+            elif cmd == "/persona":
+                if args:
+                    new_persona = args[0]
+                    try:
+                        agent.list_available_personas()
+                        persona_id = new_persona
+                        persona_name = next(p["name"] for p in personas if p["id"] == new_persona)
+                        console.print(f"Switched to persona: [yellow]{persona_name}[/yellow]")
+                    except StopIteration:
+                        console.print(f"[red]Unknown persona '{new_persona}'. Use /personas to list.[/red]")
+                else:
+                    console.print("[red]Usage: /persona <persona_id>[/red]")
+            elif cmd == "/forget":
+                if args:
+                    query = " ".join(args)
+                    agent.forget(user_id, query)
+                    console.print(f"[green]Forgot memories matching:[/green] {query}")
+                else:
+                    console.print("[red]Usage: /forget <query> or /forget_all[/red]")
+            elif cmd == "/forget_all":
+                confirm = Prompt.ask("[red]Delete ALL your memories? (yes/no)[/red]")
+                if confirm.lower() in ("yes", "y"):
+                    agent.forget(user_id, "all")
+                    console.print("[red]All memories deleted.[/red]")
+                else:
+                    console.print("[yellow]Cancelled.[/yellow]")
+            elif cmd == "/whoami":
+                persona_name = next((p["name"] for p in personas if p["id"] == persona_id), persona_id)
+                console.print(f"User: [bold]{user_id}[/bold]")
+                console.print(f"Persona: [yellow]{persona_name}[/yellow]")
+            else:
+                console.print(f"[red]Unknown command: {cmd}. Type /help[/red]")
+            continue
+
+        console.print(f"[dim]{persona_id}[/dim] ", end="")
+        full_response = ""
+        with console.status("[yellow]Thinking...[/yellow]"):
+            response_stream = agent.chat(user_id, persona_id, user_input, stream=True)
+            try:
+                for chunk in response_stream:
+                    full_response += chunk
+                    console.print(chunk, end="")
+            except Exception as e:
+                if not full_response:
+                    full_response = f"Error: {e}"
+                    console.print(f"[red]{full_response}[/red]")
+                logger.error(f"Stream error: {e}")
+        console.print()
+
+    agent.store.close()
+
+
+if __name__ == "__main__":
+    run_cli()
