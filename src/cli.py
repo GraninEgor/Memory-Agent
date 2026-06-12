@@ -38,7 +38,10 @@ def print_help():
 
 def run_cli():
     print_welcome()
-    user_id = Prompt.ask("[green]Enter your user ID (username)[/green]")
+    try:
+        user_id = Prompt.ask("[green]Enter your user ID (username)[/green]")
+    except UnicodeDecodeError:
+        user_id = input("Enter your user ID (username): ")  # fallback without rich
     agent = MindlyAgent()
     personas = agent.list_available_personas()
     persona_id = personas[0]["id"]
@@ -54,6 +57,8 @@ def run_cli():
         except (EOFError, KeyboardInterrupt):
             console.print("\n[red]Goodbye![/red]")
             break
+        except UnicodeDecodeError:
+            user_input = input(f"{user_id}> ")
 
         if not user_input.strip():
             continue
@@ -105,19 +110,19 @@ def run_cli():
                 console.print(f"[red]Unknown command: {cmd}. Type /help[/red]")
             continue
 
-        console.print(f"[dim]{persona_id}[/dim] ", end="")
+        persona_name = next((p["name"] for p in personas if p["id"] == persona_id), persona_id)
+        console.print(f"[dim]{persona_name}[/dim]", end=" ")
+        response_stream = agent.chat(user_id, persona_id, user_input, stream=True)
         full_response = ""
-        with console.status("[yellow]Thinking...[/yellow]"):
-            response_stream = agent.chat(user_id, persona_id, user_input, stream=True)
-            try:
-                for chunk in response_stream:
-                    full_response += chunk
-                    console.print(chunk, end="")
-            except Exception as e:
-                if not full_response:
-                    full_response = f"Error: {e}"
-                    console.print(f"[red]{full_response}[/red]")
-                logger.error(f"Stream error: {e}")
+        try:
+            for chunk in response_stream:
+                full_response += chunk
+                console.print(chunk, end="")
+        except Exception as e:
+            if not full_response:
+                full_response = f"Error: {e}"
+                console.print(f"[red]{full_response}[/red]")
+            logger.error(f"Stream error: {e}")
         console.print()
 
     agent.store.close()
