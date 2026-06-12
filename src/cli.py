@@ -9,10 +9,13 @@ from src.agent import MindlyAgent
 from src.logger import logger
 
 try:
-    sys.stdin.reconfigure(encoding="utf-8", errors="surrogateescape")
-    sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape")
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except (AttributeError, ValueError):
     pass
+
+def clean(s: str) -> str:
+    return s.encode("utf-8", errors="replace").decode("utf-8")
 
 console = Console()
 
@@ -41,7 +44,8 @@ def run_cli():
     try:
         user_id = Prompt.ask("[green]Enter your user ID (username)[/green]")
     except UnicodeDecodeError:
-        user_id = input("Enter your user ID (username): ")  # fallback without rich
+        user_id = input("Enter your user ID (username): ")
+    user_id = clean(user_id).strip()
     agent = MindlyAgent()
     personas = agent.list_available_personas()
     persona_id = personas[0]["id"]

@@ -20,6 +20,10 @@ class MindlyAgent:
                 api_key=settings.openrouter_api_key,
             )
 
+    @staticmethod
+    def _sanitize(s: str) -> str:
+        return s.encode("utf-8", errors="replace").decode("utf-8")
+
     def _build_system_prompt(self, user_id: str, persona_id: str, message: str) -> str:
         persona = get_persona(persona_id)
         context = self.retriever.build_context(user_id, message)
@@ -48,6 +52,8 @@ class MindlyAgent:
         message: str,
         stream: bool = True,
     ) -> Iterator[str] | str:
+        user_id = self._sanitize(user_id)
+        message = self._sanitize(message)
         logger.info(f"Chat | user={user_id} persona={persona} message='{message[:100]}' stream={stream}")
         system_prompt = self._build_system_prompt(user_id, persona, message)
         history = self.store.get_interaction_history(user_id)
@@ -120,6 +126,7 @@ class MindlyAgent:
         return full_response
 
     def forget(self, user_id: str, query: str | Literal["all"]) -> None:
+        user_id = self._sanitize(user_id)
         logger.info(f"Forget | user={user_id} query='{query}'")
         if query == "all":
             self.store.forget_all(user_id)
