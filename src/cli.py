@@ -1,4 +1,5 @@
 import shlex
+import sys
 from typing import Optional
 from rich.console import Console
 from rich.markdown import Markdown
@@ -6,6 +7,12 @@ from rich.prompt import Prompt
 from rich.table import Table
 from src.agent import MindlyAgent
 from src.logger import logger
+
+try:
+    sys.stdin.reconfigure(encoding="utf-8", errors="surrogateescape")
+    sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape")
+except (AttributeError, ValueError):
+    pass
 
 console = Console()
 
@@ -37,7 +44,8 @@ def run_cli():
     persona_id = personas[0]["id"]
     console.print(f"\nWelcome, [bold]{user_id}[/bold]!")
     console.print(f"Current persona: [yellow]{personas[0]['name']}[/yellow]")
-    console.print(f"Available personas: {', '.join(f'[cyan]{p[\"id\"]}[/cyan]' for p in personas)}")
+    persona_list = ", ".join(f"[cyan]{p['id']}[/cyan]" for p in personas)
+    console.print(f"Available personas: {persona_list}")
     console.print("Type [green]/persona <name>[/green] to switch.\n")
 
     while True:
