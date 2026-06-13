@@ -38,8 +38,8 @@
 
 | Подход | Плюсы | Минусы | Решение |
 |--------|-------|--------|--------|
-| **Hand-rolled (ChromaDB + SQLite)** | Полный контроль, $0, нет vendor lock-in | Больше инженерных усилий | Принят |
-| Mem0 | Интеграции, бенчмарки | LLM для извлечения, чёрный ящик | Отклонён |
+| **Mem0** | Интеграции, бенчмарки, zero-config | LLM для извлечения, чёрный ящик | Принят |
+| Hand-rolled (ChromaDB + SQLite) | Полный контроль, $0, нет vendor lock-in | Больше инженерных усилий | Отклонён |
 | Letta (MemGPT) | OS-архитектура | Избыточно для чат-only MVP | Отклонён |
 
 - **LLM:** OpenRouter (free tier), модель Qwen3-Next-80B-A3B-Instruct, конфигурируется через `.env`.
@@ -47,9 +47,9 @@
 
 | Компонент | Выбор | Почему |
 |-----------|-------|--------|
-| Векторная БД | ChromaDB (persistent) | Zero-config, фильтр по user_id |
-| Структурное хранилище | SQLite | ACID, zero-infra |
-| Эмбеддинги | all-MiniLM-L6-v2 (CPU, 384d) | ~50ms/query, $0 |
+| Слой памяти | mem0 (Qdrant backend) | Zero-config, фильтр по user_id, OpenRouter-эмбеддинги |
+| Структурное хранилище | В памяти (Python dict) | История сессии не обязательна после записи в mem0 |
+| Эмбеддинги | OpenAI text-embedding-3-small (via OpenRouter) | ~1536d, бесплатно через OpenRouter |
 | CLI | Rich | Красивый терминал |
 | Эксперименты | W&B | Логирование бенчмарка |
 
@@ -61,20 +61,20 @@
 - **Входы:** `user_id: str`, `persona: str`, `message: str`, `stream: bool`.
 - **Выходы:** `Iterator[str] | str` (поток токенов или строка).
 - **Что делает система:**
-  1. Эмбеддинг сообщения → ChromaDB top-5 (фильтр user_id) + SQLite (цели, предпочтения, DNP, паттерны) + последние 5 оборотов истории.
+  1. mem0.search() → релевантные воспоминания (фильтр user_id) + последние 5 оборотов истории (in-memory).
   2. Формирует system prompt: персона + воспоминания + цели + DNP + история.
   3. LLM (OpenRouter) → стримит ответ.
-  4. Post-hoc: LLM экстракция фактов (JSON: тип, важность, категория, DNP) → ChromaDB + SQLite.
-  5. `/forget <query>` → семантический поиск → hard delete.
-  6. `/forget_all` → полная очистка user_id.
+  4. Post-hoc: LLM экстракция фактов (JSON: тип, важность, категория, DNP) → mem0.add().
+  5. `/forget <query>` → mem0.delete() по семантическому запросу.
+  6. `/forget_all` → полная очистка user_id из mem0.
 
 #### 2.2. Блок-схема решения
 
 ```
-User Message → Embed (CPU, 50ms) → ChromaDB top-5 + SQLite цели/DNP
-    → Build context (persona + memories + goals + DNP + history)
+User Message → mem0.search() top-5 (filter user_id)
+    → Build context (persona + memories + history)
     → OpenRouter LLM → stream response to user
-    → LLM extraction → save to ChromaDB + SQLite
+    → LLM extraction → save to mem0.add()
     → Log all operations
 ```
 
@@ -82,10 +82,10 @@ User Message → Embed (CPU, 50ms) → ChromaDB top-5 + SQLite цели/DNP
 
 | Этап | Что сделано | Результат |
 |------|------------|-----------|
-| 1. Окружение | ChromaDB + SQLite + sentence-transformers + OpenRouter | Инфраструктура готова |
-| 2. Память | MemoryStore (store/retrieve/forget), MemoryExtractor (LLM JSON), MemoryRetriever (контекст) | Слой памяти работает |
-| 3. Агент + CLI | MindlyAgent.chat()/forget(), Rich CLI, стриминг, sanitize | Рабочий агент |
-| 4. Изоляция | ChromaDB `where={"user_id"}`, SQLite параметризация, demo_tenants.py | Тенанты изолированы |
+| 1. Окружение | mem0ai + OpenRouter + Python | Инфраструктура готова |
+| 2. Память | MemoryStore (mem0 wrapper), MemoryExtractor (LLM JSON), MemoryRetriever (контекст) | Слой памяти работает |
+| 3. Агент + CLI | MindlyAgent.chat()/forget(), Rich CLI, стриминг | Рабочий агент |
+| 4. Изоляция | mem0 `user_id` фильтр, demo_tenants.py | Тенанты изолированы |
 | 5. Персоны | tough-love (Сержант) + wellness-friend (Велнес-подружка), общая память | Переключение без потери |
 | 6. Docker | Dockerfile + docker-compose.yaml, demo_recall.py / demo_forget.py | Развёртывание одной командой |
 | 7. TTFT | Не инструментирован | Запланировано |
@@ -123,25 +123,25 @@ User Message → Embed (CPU, 50ms) → ChromaDB top-5 + SQLite цели/DNP
 | Компонент | Технология |
 |-----------|-----------|
 | LLM | OpenRouter (Qwen3-Next-80B free) |
-| Эмбеддинги | all-MiniLM-L6-v2 (CPU) |
-| Векторное хранилище | ChromaDB (persistent, cosine) |
-| Структурное хранилище | SQLite (goals, preferences, do_not_probe, patterns, interactions) |
+| Эмбеддинги | OpenAI text-embedding-3-small (via OpenRouter) |
+| Слой памяти | mem0 (Qdrant backend, persistent) |
+| История сессии | Python dict (in-memory) |
 | CLI | Rich |
 | Агент | MindlyAgent (Python) |
-| Память | MemoryStore + MemoryExtractor + MemoryRetriever |
+| Память | MemoryStore (mem0 wrapper) + MemoryExtractor + MemoryRetriever |
 | Персоны | tough-love / wellness-friend |
 | Логи | Python logging (файл + stdout) |
 | Эксперименты | W&B |
 
-- **ChromaDB metadata:** id, user_id, type (fact/goal/preference/do_not_probe/pattern/life_event), importance (1-10), category, do_not_probe, created_at, source_interaction_id.
-- **SQLite:** 5 таблиц с user_id, параметризованные запросы, индексы.
+- **mem0 metadata:** user_id, type (fact/goal/preference/do_not_probe/pattern/life_event), importance (1-10), category, do_not_probe, created_at.
+- **История сессии:** Python dict (последние 20 оборотов, не сохраняется между перезапусками — mem0 хранит всё необходимое).
 
 #### 4.2. Инфраструктура
 
-- **Демо:** 1 CPU-машина, Docker, локальные ChromaDB + SQLite, OpenRouter API.
-- **Плюсы:** $0, полный контроль, нет vendor lock-in.
-- **Минусы:** ChromaDB не масштабируется, OpenRouter rate-limited, нет WebUI.
-- **10k MAU (Фаза 2):** ChromaDB → Qdrant, LLM self-hosted (Llama-3-8B на A10G, ~$360/мес).
+- **Демо:** 1 CPU-машина, Docker, локальная mem0 (Qdrant), OpenRouter API.
+- **Плюсы:** $0, минимальный код, бенчмарки от mem0.
+- **Минусы:** mem0 — чёрный ящик, OpenRouter rate-limited, нет WebUI.
+- **10k MAU (Фаза 2):** mem0 → production Qdrant, LLM self-hosted (Llama-3-8B на A10G, ~$360/мес).
 
 #### 4.3. Требования
 
@@ -154,13 +154,13 @@ User Message → Embed (CPU, 50ms) → ChromaDB top-5 + SQLite цели/DNP
 #### 4.4. Безопасность системы
 
 - **Аутентификация:** по имени пользователя (MVP). Production: OAuth2.
-- **Prompt injection:** `where={"user_id"}` на всех запросах, constrained prompt (temp=0.1), JSON-only extraction.
+- **Prompt injection:** фильтр `user_id` на всех запросах mem0, constrained prompt (temp=0.1), JSON-only extraction.
 
 #### 4.5. Безопасность данных
 
 -   персонализация данных
--   forget_all удаляет из ChromaDB + SQLite.
-- **Изоляция:** `where={"user_id"}` + параметризованные SQL. Верифицировано `demo_tenants.py`.
+-   forget_all удаляет из mem0.
+- **Изоляция:** фильтр `user_id` на всех запросах mem0. Верифицировано `demo_tenants.py`.
 - **Срок хранения:** 1 год.
 
 #### 4.6. Издержки

@@ -1,4 +1,4 @@
-from typing import Iterator, Literal, Optional
+from typing import Iterator, Literal
 from openai import OpenAI
 from src.config import settings
 from src.logger import logger
@@ -19,10 +19,6 @@ class MindlyAgent:
                 base_url="https://openrouter.ai/api/v1",
                 api_key=settings.openrouter_api_key,
             )
-
-    @staticmethod
-    def _sanitize(s: str) -> str:
-        return s.encode("utf-8", errors="replace").decode("utf-8")
 
     def _build_system_prompt(self, user_id: str, persona_id: str, message: str) -> str:
         persona = get_persona(persona_id)
@@ -45,15 +41,7 @@ class MindlyAgent:
         )
         return "\n\n".join(parts)
 
-    def chat(
-        self,
-        user_id: str,
-        persona: str,
-        message: str,
-        stream: bool = True,
-    ) -> Iterator[str] | str:
-        user_id = self._sanitize(user_id)
-        message = self._sanitize(message)
+    def chat(self, user_id: str, persona: str, message: str, stream: bool = True) -> Iterator[str] | str:
         logger.info(f"Chat | user={user_id} persona={persona} message='{message[:100]}' stream={stream}")
         system_prompt = self._build_system_prompt(user_id, persona, message)
         history = self.store.get_interaction_history(user_id)
@@ -62,22 +50,16 @@ class MindlyAgent:
             messages.append({"role": "user", "content": h["user_message"]})
             messages.append({"role": "assistant", "content": h["assistant_message"]})
         messages.append({"role": "user", "content": message})
-
         if stream:
             return self._stream_response(user_id, persona, message, messages)
-        else:
-            return self._non_stream_response(user_id, persona, message, messages)
+        return self._non_stream_response(user_id, persona, message, messages)
 
     def _stream_response(self, user_id: str, persona: str, message: str, messages: list) -> Iterator[str]:
         if not self.client:
             yield "API key not configured. Set OPENROUTER_API_KEY in .env"
             return
         response = self.client.chat.completions.create(
-            model=settings.llm_model,
-            messages=messages,
-            stream=True,
-            temperature=0.7,
-            max_tokens=2048,
+            model=settings.llm_model, messages=messages, stream=True, temperature=0.7, max_tokens=2048,
         )
         collected = []
         for chunk in response:
@@ -86,17 +68,12 @@ class MindlyAgent:
                 collected.append(content)
                 yield content
         full_response = "".join(collected)
-        interaction_id = self.store.store_interaction(user_id, persona, message, full_response)
+        self.store.store_interaction(user_id, persona, message, full_response)
         extracted = self.extractor.extract(message, full_response)
         for mem in extracted:
             self.store.store_memory(
-                user_id=user_id,
-                text=mem.get("content", ""),
-                memory_type=mem.get("type", "fact"),
-                importance=mem.get("importance", 5),
-                category=mem.get("category", "general"),
-                do_not_probe=mem.get("do_not_probe", False),
-                source_interaction_id=interaction_id,
+                user_id=user_id, text=mem.get("content", ""),
+                memory_type=mem.get("type", "fact"), importance=mem.get("importance", 5),
             )
         logger.info(f"Stream complete | user={user_id} tokens={len(collected)}")
 
@@ -104,29 +81,19 @@ class MindlyAgent:
         if not self.client:
             return "API key not configured. Set OPENROUTER_API_KEY in .env"
         response = self.client.chat.completions.create(
-            model=settings.llm_model,
-            messages=messages,
-            stream=False,
-            temperature=0.7,
-            max_tokens=2048,
+            model=settings.llm_model, messages=messages, stream=False, temperature=0.7, max_tokens=2048,
         )
         full_response = response.choices[0].message.content
-        interaction_id = self.store.store_interaction(user_id, persona, message, full_response)
+        self.store.store_interaction(user_id, persona, message, full_response)
         extracted = self.extractor.extract(message, full_response)
         for mem in extracted:
             self.store.store_memory(
-                user_id=user_id,
-                text=mem.get("content", ""),
-                memory_type=mem.get("type", "fact"),
-                importance=mem.get("importance", 5),
-                category=mem.get("category", "general"),
-                do_not_probe=mem.get("do_not_probe", False),
-                source_interaction_id=interaction_id,
+                user_id=user_id, text=mem.get("content", ""),
+                memory_type=mem.get("type", "fact"), importance=mem.get("importance", 5),
             )
         return full_response
 
     def forget(self, user_id: str, query: str | Literal["all"]) -> None:
-        user_id = self._sanitize(user_id)
         logger.info(f"Forget | user={user_id} query='{query}'")
         if query == "all":
             self.store.forget_all(user_id)
