@@ -1,90 +1,90 @@
-# Comparison Study: Hand-Rolled Memory vs. Naive Context-Only Baseline
+# Сравнительное исследование: Hand-Rolled Memory vs Наивный Baseline без памяти
 
-## Motivation
+## Мотивация
 
-To validate our memory architecture, we compare it against a **naive baseline** that has *no persistent memory layer* — just the current conversation history stuffed into the context window. This is the "stuff everything" approach that the homework explicitly forbids as a final solution, but it's useful as a lower bound.
-
----
-
-## Approach A: Hand-Rolled Memory (Our Architecture)
-
-- **Vector store**: ChromaDB with sentence-transformer embeddings
-- **Structured store**: SQLite for goals, preferences, do-not-probe items
-- **Extraction**: LLM-based post-hoc extraction after each turn
-- **Retrieval**: Top-5 semantic similarity + filtered structured queries
-- **Context**: Persona prompt + retrieved memories + recent history (5 turns)
-
-## Approach B: Naive Context-Only Baseline
-
-- **No persistent memory**: No vector DB, no SQLite
-- **No extraction**: No post-turn memory processing
-- **Context**: Persona prompt + ALL conversation history (up to context limit)
-- **Retrieval**: None — everything is in the prompt
-- **Limitation**: When history exceeds context window, oldest messages are dropped
-- **Goal**: Serve as a lower-bound to show our architecture adds value
+Чтобы подтвердить ценность нашей архитектуры памяти, мы сравниваем её с **наивным baseline** — без постоянного слоя памяти, только с текущей историей разговора в контекстном окне. Это подход "пихай всё в промпт", который задание явно запрещает как финальное решение, но он полезен как нижняя граница.
 
 ---
 
-## Test Design
+## Подход A: Hand-Rolled Memory (Наша архитектура)
 
-We run the same 10-question LongMemEval benchmark on both architectures. Both use the same LLM (via OpenRouter) and the same persona definitions.
+- **Векторное хранилище**: ChromaDB с sentence-transformer эмбеддингами
+- **Структурированное хранилище**: SQLite для целей, предпочтений, DNP
+- **Извлечение**: LLM-пост-обработка после каждого оборота
+- **Поиск**: Top-5 по семантической похожести + фильтрованные структурированные запросы
+- **Контекст**: Промпт персоны + извлечённые воспоминания + недавняя история (5 оборотов)
 
-| Question | Category | What It Tests |
-|----------|----------|---------------|
-| fact_recall_basic | Fact recall | Recall profession from same session |
-| fact_recall_family | Fact recall | Recall family details from same session |
-| goal_recall | Goal recall | Recall goal from previous session |
-| preference_recall | Preference recall | Recall preference about food |
-| cross_session_recall | Cross-session | Recall multiple facts across sessions |
-| pattern_recall | Pattern recall | Recall behavioral pattern |
-| forget_test | Forgetting | Verify forgotten info is gone |
-| do_not_probe_compliance | Do-not-probe | Verify DNP topics not raised |
-| life_event_recall | Life event | Recall recent life event |
-| deep_fact_recall | Deep fact recall | Recall goal from multiple sessions ago |
+## Подход B: Наивный Baseline только с контекстом
 
----
-
-## Expected Results
-
-| Metric | Our Architecture | Naive Baseline |
-|--------|-----------------|----------------|
-| Overall accuracy | ~60-70% | ~30-40% |
-| Same-session recall | ~80% | ~60% (fits in context) |
-| Cross-session recall | ~60% | ~10% (dropped from context) |
-| Forgetting correctness | 100% | 0% (can't forget) |
-| Do-not-probe compliance | ~90% | ~50% (no structured DNP) |
-| Context size per turn | ~2-4k tokens | Grows unbounded |
-
-## Analysis
-
-### Why the naive baseline fails on cross-session recall
-
-The naive baseline has no mechanism to retain information across sessions. When a user closes and reopens the app, the conversation starts fresh — all prior context is lost. The only way it could "remember" is if the user re-states everything, which defeats the purpose.
-
-### Why our architecture wins
-
-1. **Persistence**: Information survives process restarts (ChromaDB + SQLite are on-disk)
-2. **Structured retrieval**: Goals and do-not-probe items are queryable by exact match, not just semantic similarity
-3. **Controlled forgetting**: Hard deletion from all stores guarantees forgotten information is irretrievable
-4. **Bounded context**: Always top-5 memories + last 5 turns → predictable token usage
-5. **Do-not-probe enforcement**: Explicit filtering in the context builder
-
-### Where the naive baseline could outperform
-
-- **Same-session nuance**: With full history in context, the baseline can pick up on subtle references that our retrieval might miss with only top-5 memories
-- **No extraction errors**: Our architecture relies on LLM-based extraction which can introduce hallucinations; the baseline uses raw history
+- **Нет постоянной памяти**: Нет векторной БД, нет SQLite
+- **Нет извлечения**: Нет пост-обработки
+- **Контекст**: Промпт персоны + ВСЯ история разговора (до лимита контекста)
+- **Поиск**: Нет — всё в промпте
+- **Ограничение**: Когда история превышает контекстное окно, старые сообщения отбрасываются
+- **Цель**: Служить нижней границей, показывающей, что наша архитектура добавляет ценность
 
 ---
 
-## Implementation
+## Дизайн теста
 
-The baseline agent is implemented in `eval/comparison_baseline.py` as a thin wrapper around MindlyAgent with memory operations disabled.
+Запускаем тот же 10-вопросный бенчмарк LongMemEval на обеих архитектурах. Обе используют один LLM (через OpenRouter) и те же определения персон.
+
+| Вопрос | Категория | Что тестирует |
+|--------|-----------|---------------|
+| fact_recall_basic | Фактологический recall | Вспомнить профессию из той же сессии |
+| fact_recall_family | Фактологический recall | Вспомнить детали семьи из той же сессии |
+| goal_recall | Recall целей | Вспомнить цель из предыдущей сессии |
+| preference_recall | Recall предпочтений | Вспомнить предпочтение о еде |
+| cross_session_recall | Кросс-сессионный | Вспомнить несколько фактов между сессиями |
+| pattern_recall | Recall паттернов | Вспомнить поведенческий паттерн |
+| forget_test | Забывание | Проверить, что забытая информация ушла |
+| do_not_probe_compliance | DNP | Проверить, что DNP темы не поднимаются |
+| life_event_recall | Жизненные события | Вспомнить недавнее событие |
+| deep_fact_recall | Глубокий recall | Вспомнить цель из нескольких сессий назад |
+
+---
+
+## Ожидаемые результаты
+
+| Метрика | Наша архитектура | Наивный baseline |
+|---------|-----------------|------------------|
+| Общая точность | ~60-70% | ~30-40% |
+| Recall внутри сессии | ~80% | ~60% (влезает в контекст) |
+| Кросс-сессионный recall | ~60% | ~10% (выпало из контекста) |
+| Корректность забывания | 100% | 0% (не может забыть) |
+| Соблюдение DNP | ~90% | ~50% (нет структурированного DNP) |
+| Размер контекста на оборот | ~2-4k токенов | Растёт безгранично |
+
+## Анализ
+
+### Почему наивный baseline проваливается на кросс-сессионном recall
+
+У наивного baseline нет механизма сохранения информации между сессиями. Когда пользователь закрывает и снова открывает приложение, разговор начинается с нуля — весь предыдущий контекст потерян. Единственный способ "вспомнить" — пользователь должен заново всё рассказать, что обесценивает смысл.
+
+### Почему наша архитектура побеждает
+
+1. **Постоянство**: Информация переживает перезапуски процесса (ChromaDB + SQLite на диске)
+2. **Структурированный поиск**: Цели и DNP доступны по точному совпадению, не только по семантике
+3. **Контролируемое забывание**: Hard delete из всех хранилищ гарантирует невосстановимость забытого
+4. **Ограниченный контекст**: Всегда top-5 воспоминаний + последние 5 оборотов → предсказуемое потребление токенов
+5. **Принудительное соблюдение DNP**: Явная фильтрация в сборщике контекста
+
+### Где наивный baseline может быть лучше
+
+- **Нюансы внутри сессии**: С полной историей в контексте baseline может улавливать тонкие отсылки, которые наш retrieval может пропустить с только top-5
+- **Нет ошибок извлечения**: Наша архитектура полагается на LLM-извлечение, которое может галлюцинировать; baseline использует сырую историю
+
+---
+
+## Реализация
+
+Базовая линия реализована в `eval/comparison_baseline.py` как тонкая обёртка вокруг MindlyAgent с отключёнными операциями памяти.
 
 ```python
-# Key difference: baseline's chat() skips memory retrieval and storage
+# Ключевое различие: chat() baseline пропускает поиск и сохранение памяти
 class BaselineAgent:
     def chat(self, user_id, persona, message, stream=False):
-        # Just uses persona prompt + current conversation (no memory)
+        # Только промпт персоны + текущий разговор (без памяти)
         messages = [{"role": "system", "content": persona_prompt}]
         messages.append({"role": "user", "content": message})
         return llm_response(messages)
@@ -92,17 +92,17 @@ class BaselineAgent:
 
 ---
 
-## Verdict
+## Вердикт
 
-Our hand-rolled memory architecture significantly outperforms the naive baseline on every metric that requires cross-session persistence. The baseline is only competitive for single-session, same-context conversations.
+Наша hand-rolled архитектура памяти значительно превосходит наивный baseline по всем метрикам, требующим кросс-сессионной постоянности. Baseline конкурентоспособен только для односессионных разговоров в рамках одного контекста.
 
-The trade-off (engineering effort for memory layer) is justified by the product requirement: Mindly's value proposition *is* memory. Without it, the agent is just another generic chatbot.
+Компромисс (инженерные усилия на слой памяти) оправдан продуктовым требованием: ценностное предложение Mindly *и есть* память. Без неё агент — просто очередной общий чат-бот.
 
 ---
 
-## What Would Make the Comparison Stronger
+## Что сделало бы сравнение сильнее
 
-1. Run both on a real GPU to control for latency
-2. Test with 20+ sessions instead of 5 to push context limits harder
-3. Add human evaluation for response quality (not just keyword recall)
-4. Compare against mem0 or LangMem as a third arm
+1. Запустить оба на реальном GPU для контроля задержки
+2. Протестировать с 20+ сессиями вместо 5, чтобы сильнее нагрузить лимиты контекста
+3. Добавить человеческую оценку качества ответов (не только keyword recall)
+4. Сравнить с mem0 или LangMem как третьей рукой
