@@ -136,12 +136,16 @@ def run_benchmark(user_id: str = "benchmark_user", agent: Optional[MindlyAgent] 
     if agent is None:
         agent = MindlyAgent()
     if use_wandb:
-        import wandb
-        wandb.init(project="mindly-memory-agent", name="longmem_eval_run", config={
-            "model": agent.extractor.model,
-            "benchmark": "LongMemEval-inspired",
-            "num_questions": len(BENCHMARK_QUESTIONS),
-        })
+        try:
+            import wandb
+            wandb.init(project="mindly-memory-agent", name="longmem_eval_run", config={
+                "model": agent.extractor.model,
+                "benchmark": "LongMemEval-inspired",
+                "num_questions": len(BENCHMARK_QUESTIONS),
+            })
+        except Exception as e:
+            logger.warning(f"W&B init failed, continuing without it: {e}")
+            use_wandb = False
     results = []
     correct = 0
     total = len(BENCHMARK_QUESTIONS)

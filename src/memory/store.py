@@ -1,11 +1,30 @@
 import os
+import warnings
+
+os.environ["MEM0_TELEMETRY"] = "false"
+
 from mem0 import Memory
 from src.config import settings
 from src.logger import logger
 
+warnings.filterwarnings("ignore", message="Failed to load spaCy")
+warnings.filterwarnings("ignore", message="fastembed not installed")
+warnings.filterwarnings("ignore", message="Payload indexes have no effect")
+
 
 class MemoryStore:
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance._initialized = False
+        return cls._instance
+
     def __init__(self):
+        if self._initialized:
+            return
+        self._initialized = True
         os.environ["OPENAI_API_KEY"] = settings.openrouter_api_key
         os.environ["OPENAI_BASE_URL"] = "https://openrouter.ai/api/v1"
         self.m = Memory.from_config({
@@ -87,5 +106,18 @@ class MemoryStore:
         self._conversations.pop(user_id, None)
         logger.info(f"Forget all | user={user_id}")
 
-    def close(self):
+    def close(self, cleanup_locks: bool = False):
+        try:
+            if hasattr(self.m, "vector_store") and hasattr(self.m.vector_store, "client"):
+                self.m.vector_store.client.close()
+        except Exception:
+            pass
         self.m.close()
+        type(self)._instance = None
+        if cleanup_locks:
+            for lock_path in ["data/mem0/.lock", os.path.expanduser("~/.mem0/migrations_qdrant/.lock")]:
+                try:
+                    if os.path.exists(lock_path):
+                        os.remove(lock_path)
+                except OSError:
+                    pass

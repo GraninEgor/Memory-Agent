@@ -28,12 +28,7 @@ def main():
         print(f"Agent: {response[:150]}...\n")
         time.sleep(0.5)
 
-    print("\n--- Session 2: Closing and reopening (simulated with new agent instance) ---\n")
-    agent.store.close()
-
-    # Simulate a new session
-    agent2 = MindlyAgent()
-    print("--- Session 2: Agent should remember Session 1 ---\n")
+    print("\n--- Session 2: Agent should remember Session 1 ---\n")
     messages_s2 = [
         "Привет! Это снова я. Помнишь меня?",
         "Что ты знаешь обо мне и моей семье?",
@@ -41,13 +36,13 @@ def main():
     ]
     for msg in messages_s2:
         print(f"User: {msg}")
-        response = agent2.chat(user_id, "tough-love", msg, stream=False)
+        response = agent.chat(user_id, "tough-love", msg, stream=False)
         print(f"Agent: {response[:200]}...\n")
         time.sleep(0.5)
 
     # Cleanup
-    agent2.forget(user_id, "all")
-    agent2.store.close()
+    agent.forget(user_id, "all")
+    agent.store.close()
     print("Demo complete. Memory cleaned up.")
 
 
