@@ -89,25 +89,6 @@ Mindly — приложение для велнес-коучинга. Сейча
 | Транскрипты аудиосессий (с ошибками ASR) | Часть из 5000 сессий | ASR-система |
 | Метаданные клиентов (id, персона, дата регистрации) | 200 записей | CRM Mindly |
 
-**Выбор LLM: OpenRouter vs Self-hosted**
-
-| Критерий | OpenRouter (выбран) | Self-hosted (Ollama / vLLM) |
-|----------|:-------------------:|:---------------------------:|
-| Стоимость MVP | $0 (free-модели) | $0 (локально) — $50–300/мес (GPU-инстанс) |
-| Сложность старта | 1 API-ключ, 5 строк кода | Установка Ollama/vLLM, скачивание модели (GB), настройка GPU |
-| Смена модели | 1 параметр в конфиге | Перезапуск сервера, повторная загрузка весов |
-| Доступность | Зависит от OpenRouter (rate limits 429) | Полный контроль |
-| Streaming | Да (OpenAI-compatible SSE) | Да (OpenAI-compatible) |
-| Качество | frontier-модели (80B params free) | Ограничено RAM/VRAM (7–8B на CPU/ноутбуке) |
-| Приватность данных | Данные уходят третьему провайдеру | Полный контроль |
-| Production (10k MAU) | ~$800/мес (GPT-4o-mini) | ~$360/мес (Llama-3-8B на A10G) |
-
-**Почему OpenRouter для MVP:**
-- **Быстрый старт.** Один ключ — и любая модель. Для демо через 2 недели это критично.
-- **Free-модели.** `qwen/qwen3-next-80b-a3b-instruct:free` даёт качество frontier-модели за $0. Self-hosted 7–8B на ноутбуке будет отвечать хуже.
-- **Никаких GPU.** Не нужно ждать квоту Colab/Kaggle, настраивать драйверы, следить за TOS.
-- **План миграции:** MVP на OpenRouter free → production на self-hosted Llama-3-8B (при росте до 10k MAU self-hosted окупается).
-
 **Выбор Memory Framework: mem0 vs Hand-rolled (Chroma + SQLite) vs Letta**
 
 | Критерий | mem0 + Qdrant (выбран) | Hand-rolled (Chroma + SQLite) | Letta (MemGPT) |
@@ -130,6 +111,25 @@ Mindly — приложение для велнес-коучинга. Сейча
 - **Фильтрация по user_id** на уровне storage — тенантная изоляция бесплатно.
 - **Забывание** — `search → delete` одной командой, без ручного удаления из двух БД.
 - Hand-rolled (Chroma + SQLite) — это больше кода для той же функциональности, без выигрыша в гибкости для MVP.
+
+**Выбор LLM: OpenRouter vs Self-hosted**
+
+| Критерий | OpenRouter (выбран) | Self-hosted (Ollama / vLLM) |
+|----------|:-------------------:|:---------------------------:|
+| Стоимость MVP | $0 (free-модели) | $0 (локально) — $50–300/мес (GPU-инстанс) |
+| Сложность старта | 1 API-ключ, 5 строк кода | Установка Ollama/vLLM, скачивание модели (GB), настройка GPU |
+| Смена модели | 1 параметр в конфиге | Перезапуск сервера, повторная загрузка весов |
+| Доступность | Зависит от OpenRouter (rate limits 429) | Полный контроль |
+| Streaming | Да (OpenAI-compatible SSE) | Да (OpenAI-compatible) |
+| Качество | frontier-модели (80B params free) | Ограничено RAM/VRAM (7–8B на CPU/ноутбуке) |
+| Приватность данных | Данные уходят третьему провайдеру | Полный контроль |
+| Production (10k MAU) | ~$800/мес (GPT-4o-mini) | ~$360/мес (Llama-3-8B на A10G) |
+
+**Почему OpenRouter для MVP:**
+- **Быстрый старт.** Один ключ — и любая модель. Для демо через 2 недели это критично.
+- **Free-модели.** `qwen/qwen3-next-80b-a3b-instruct:free` даёт качество frontier-модели за $0. Self-hosted 7–8B на ноутбуке будет отвечать хуже.
+- **Никаких GPU.** Не нужно ждать квоту Colab/Kaggle, настраивать драйверы, следить за TOS.
+- **План миграции:** MVP на OpenRouter free → production на self-hosted Llama-3-8B (при росте до 10k MAU self-hosted окупается).
 
 **Инфраструктура:**
 
@@ -199,62 +199,6 @@ Mindly — приложение для велнес-коучинга. Сейча
    │(векторная│    │  история     │        │  streaming   │
    │   БД)    │    │  диалога     │        │  + экстракция│
    └──────────┘    └──────────────┘        └──────────────┘
-```
-
-**Детальный поток данных для одного сообщения:**
-
-```
-User message
-    │
-    ▼
-MindlyAgent.chat()
-    │
-    ├──► _build_system_prompt()
-    │       ├──► retriever.build_context()
-    │       │       ├──► store.retrieve_memories(user_id, message, top_k=5)
-    │       │       │       └──► mem0.search(query, filters={user_id}, top_k=5)
-    │       │       ├──► store.get_goals(user_id)
-    │       │       ├──► store.get_preferences(user_id)
-    │       │       ├──► store.get_do_not_probe(user_id)
-    │       │       └──► store.get_interaction_history(user_id, limit=5)
-    │       │
-    │       └──► Сборка context-блоков: memory_context, goals_context, ...
-    │
-    ├──► Формирование messages = [system, history..., user]
-    │
-    ├──► _stream_response()
-    │       ├──► client.chat.completions.create(stream=True)
-    │       │       └──► yield content per chunk
-    │       │
-    │       └──► После завершения:
-    │               ├──► store.store_interaction(user_id, persona, message, response)
-    │               └──► extractor.extract(message, response)
-    │                       └──► LLM-экстракция фактов
-    │                       └──► store.store_memory(user_id, text, type, importance)
-    │                               └──► mem0.add(text, user_id, metadata)
-    │
-    └──► return Iterator[str]
-```
-
-**Сценарий забывания:**
-```
-User: /forget ссора с братом
-    │
-    ▼
-agent.forget(user_id, "ссора с братом")
-    │
-    └──► store.forget_by_query(user_id, "ссора с братом")
-            ├──► mem0.search("ссора с братом", filters={user_id}, top_k=10)
-            └──► mem0.delete(id) для каждого найденного
-
-User: /forget_all
-    │
-    ▼
-agent.forget(user_id, "all")
-    │
-    └──► store.forget_all(user_id)
-            ├──► mem0.delete_all(user_id=user_id)
-            └──► conversation_history.pop(user_id, None)
 ```
 
 #### 2.3. Этапы решения задачи
