@@ -207,11 +207,11 @@ Mindly — приложение для велнес-коучинга. Сейча
 
 **Данные:**
 
-| Название данных | Источник | Проверено качество |
-|----------------|----------|:------------------:|
-| Датасет бенчмарка LongMemEval-inspired | eval/longmem_eval.py (10 синтетических вопросов) | да |
-| Конфигурация mem0 | Qdrant embedded, path=data/mem0 | да |
-| Модели OpenRouter | qwen/qwen3-next-80b-a3b-instruct:free (fallback: nemotron-3-super) | да |
+| Название данных | Источник |
+|----------------|----------|
+| Датасет бенчмарка LongMemEval-inspired | eval/longmem_eval.py (10 синтетических вопросов) |
+| Конфигурация mem0 | Qdrant embedded, path=data/mem0 |
+| Модели OpenRouter | qwen/qwen3-next-80b-a3b-instruct:free (fallback: nemotron-3-super) |
 
 **Результат этапа:**
 - Бенчмарк загружен, структура вопросов утверждена.
@@ -331,7 +331,7 @@ Mindly — приложение для велнес-коучинга. Сейча
 - OpenRouter: ~50 запросов/день × 2 недели = ~700 запросов.
 - Бесплатная модель (`qwen/qwen3-next-80b-a3b-instruct:free`) — $0.
 - При падении free-модели — fallback на платную минимальную стоимость.
-- Локальный запуск: CPU, 2 ядра, 4 GB RAM — достаточно для Docker.
+- Локальный запуск - достаточно для Docker.
 
 **Ограничения пилота:**
 - Free-модели OpenRouter имеют rate limits (429). Митигация: fallback на другую free-модель, retry с exponential backoff.
@@ -420,14 +420,14 @@ Mindly — приложение для велнес-коучинга. Сейча
 
 **MVP (демо):**
 
-| Ресурс | Значение |
-|--------|----------|
+| Ресурс | Значение                        |
+|--------|---------------------------------|
 | Запуск | Docker на ноутбуке разработчика |
-| CPU | 2 ядра |
-| RAM | 4 GB |
-| Диск | 1 GB для Qdrant + логи |
-| LLM | OpenRouter API (внешний) |
-| Сеть | Доступ к OpenRouter API |
+| CPU | 4 ядра                          |
+| RAM | 8 GB                            |
+| Диск | 1 GB для Qdrant + логи          |
+| LLM | OpenRouter API (внешний)        |
+| Сеть | Доступ к OpenRouter API         |
 
 **Production target (10k MAU к концу года):**
 
