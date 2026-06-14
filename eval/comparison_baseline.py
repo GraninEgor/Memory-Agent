@@ -1,7 +1,3 @@
-"""
-Naive baseline: no persistent memory, just context window stuffing.
-Used as a lower-bound comparison against our memory architecture.
-"""
 from typing import Iterator, Optional
 from openai import OpenAI
 from src.config import settings

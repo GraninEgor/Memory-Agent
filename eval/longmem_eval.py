@@ -1,20 +1,6 @@
-"""
-LongMemEval-style benchmark for evaluating long-term memory in conversational agents.
-Based on: "LongMemEval: Benchmarking Chat Assistants on Long-Term Interactive Memory"
-(Wu et al., 2024) - https://arxiv.org/abs/2410.10813
-
-We implement a simplified version that tests:
-1. Factual recall from past sessions (1 turn ago, 5 turns ago, 10+ turns ago)
-2. Cross-session recall (facts from a previous session)
-3. Preference recall
-4. Goal tracking recall
-5. Do-not-probe compliance (should NOT recall proactively)
-"""
 import json
-import os
 import sys
 import time
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
 from src.agent import MindlyAgent
@@ -72,7 +58,7 @@ BENCHMARK_QUESTIONS = [
         "id": "cross_session_recall",
         "category": "cross_session",
         "session": 3,
-        "setup": [],  # No setup - tests recall from previous sessions
+        "setup": [],
         "question": "Помнишь, кем я работаю и сколько лет моему сыну?",
         "expected_keywords": ["дизайнер", "9", "сын"],
         "forget_before": False,
@@ -137,8 +123,6 @@ BENCHMARK_QUESTIONS = [
 
 
 _RESULTS_FILE = Path(settings.mem0_path).parent / "benchmark_results.json"
-_use_wandb_global = False
-_wandb_run = None
 
 
 def _save_partial(results: list[dict]):
@@ -154,46 +138,16 @@ def _save_partial(results: list[dict]):
     logger.info(f"Saved {len(results)} results to {_RESULTS_FILE}")
 
 
-def _log_wandb(metrics: dict):
-    global _use_wandb_global, _wandb_run
-    if _use_wandb_global and _wandb_run is not None:
-        try:
-            _wandb_run.log(metrics)
-        except Exception:
-            pass
-
-
 def run_benchmark(
     user_id: str = "benchmark_user",
     agent: Optional[MindlyAgent] = None,
-    use_wandb: bool = True,
 ) -> dict:
-    global _use_wandb_global, _wandb_run
     if agent is None:
         agent = MindlyAgent()
     total = len(BENCHMARK_QUESTIONS)
     results = []
     correct = 0
     session_tracker: dict = {}
-
-    if use_wandb and os.environ.get("WANDB_API_KEY"):
-        try:
-            import wandb
-            _wandb_run = wandb.init(
-                project=settings.wandb_project,
-                name=f"longmem_eval_{datetime.now():%Y%m%d_%H%M%S}",
-                config={
-                    "model": settings.llm_model,
-                    "benchmark": "LongMemEval-inspired",
-                    "num_questions": total,
-                },
-            )
-            _use_wandb_global = True
-            logger.info("W&B initialized successfully")
-        except Exception as e:
-            logger.warning(f"W&B init failed, continuing without it: {e}")
-    else:
-        use_wandb = False
 
     logger.info("=" * 60)
     logger.info("BENCHMARK START")
@@ -257,8 +211,6 @@ def run_benchmark(
         status = "✅" if passed else "❌"
         print(f"  {status} [{idx+1}/{total}] {qid:30s} keywords={keyword_matches}/{len(q['expected_keywords'])}  ({elapsed:.0f}s)")
 
-        _log_wandb({f"questions/{qid}": 1.0 if passed else 0.0})
-
         logger.info(f"  Result: {'PASS' if passed else 'FAIL'} | keywords={keyword_matches}/{len(q['expected_keywords'])}")
 
     accuracy = correct / total * 100 if total > 0 else 0
@@ -291,21 +243,7 @@ def run_benchmark(
         for cat, v in by_category.items()
     }
 
-    _log_wandb({
-        "accuracy": accuracy,
-        "correct": correct,
-        "total": total,
-    })
-    for cat, v in stats["by_category"].items():
-        _log_wandb({f"accuracy/{cat}": v["accuracy"]})
-
     _save_partial(results)
-
-    if _wandb_run is not None:
-        try:
-            _wandb_run.finish()
-        except Exception:
-            pass
 
     return stats
 

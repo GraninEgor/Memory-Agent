@@ -1,6 +1,5 @@
 import json
 import re
-from typing import Optional
 from openai import OpenAI
 from src.config import settings
 from src.logger import logger
@@ -61,7 +60,6 @@ class MemoryExtractor:
             content = re.sub(r"^```json\s*", "", content)
             content = re.sub(r"\s*```$", "", content)
             content = content.strip()
-            # Find the first [ ... ] JSON array in the response
             array_match = re.search(r"\[.*?\]", content, re.DOTALL)
             if array_match:
                 content = array_match.group()
