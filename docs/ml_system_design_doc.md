@@ -89,25 +89,47 @@ Mindly — приложение для велнес-коучинга. Сейча
 | Транскрипты аудиосессий (с ошибками ASR) | Часть из 5000 сессий | ASR-система |
 | Метаданные клиентов (id, персона, дата регистрации) | 200 записей | CRM Mindly |
 
-**LLM:**
+**Выбор LLM: OpenRouter vs Self-hosted**
 
-| Параметр | Значение | Обоснование |
-|----------|----------|-------------|
-| Провайдер | OpenRouter | Единый API, гибкость смены модели, не нужно управлять GPU |
-| Модель | `qwen/qwen3-next-80b-a3b-instruct:free` | Бесплатно на OpenRouter, достаточно мощная для чата и экстракции |
-| Fallback | `nvidia/nemotron-3-super-120b-a12b:free` | На случай rate limit |
-| Эмбеддинги | OpenAI `text-embedding-3-small` (через OpenRouter, встроен в mem0) | 1536-мерные эмбеддинги, стандарт для векторного поиска |
-| Формат | OpenAI-compatible API | stream=True для стриминга, temperature=0.7 |
+| Критерий | OpenRouter (выбран) | Self-hosted (Ollama / vLLM) |
+|----------|:-------------------:|:---------------------------:|
+| Стоимость MVP | $0 (free-модели) | $0 (локально) — $50–300/мес (GPU-инстанс) |
+| Сложность старта | 1 API-ключ, 5 строк кода | Установка Ollama/vLLM, скачивание модели (GB), настройка GPU |
+| Смена модели | 1 параметр в конфиге | Перезапуск сервера, повторная загрузка весов |
+| Доступность | Зависит от OpenRouter (rate limits 429) | Полный контроль |
+| Streaming | Да (OpenAI-compatible SSE) | Да (OpenAI-compatible) |
+| Качество | frontier-модели (80B params free) | Ограничено RAM/VRAM (7–8B на CPU/ноутбуке) |
+| Приватность данных | Данные уходят третьему провайдеру | Полный контроль |
+| Production (10k MAU) | ~$800/мес (GPT-4o-mini) | ~$360/мес (Llama-3-8B на A10G) |
 
-**Memory Framework (mem0):**
+**Почему OpenRouter для MVP:**
+- **Быстрый старт.** Один ключ — и любая модель. Для демо через 2 недели это критично.
+- **Free-модели.** `qwen/qwen3-next-80b-a3b-instruct:free` даёт качество frontier-модели за $0. Self-hosted 7–8B на ноутбуке будет отвечать хуже.
+- **Никаких GPU.** Не нужно ждать квоту Colab/Kaggle, настраивать драйверы, следить за TOS.
+- **План миграции:** MVP на OpenRouter free → production на self-hosted Llama-3-8B (при росте до 10k MAU self-hosted окупается).
 
-| Параметр | Значение | Обоснование |
-|----------|----------|-------------|
-| Библиотека | mem0ai 2.x | Open-source, встроенное управление эмбеддингами и поиском |
-| Vector store | Qdrant (embedded, local) | Файловая персистентность, не требует отдельного сервера |
-| Фильтрация | По `user_id` через metadata filters | Тенантная изоляция на уровне БД |
-| Извлечение памяти | LLM-based (та же модель через OpenRouter) | Классификация на 6 типов с importance score |
-| API | `m.add()`, `m.search()`, `m.delete()`, `m.delete_all()` | Полный lifecycle памяти |
+**Выбор Memory Framework: mem0 vs Hand-rolled (Chroma + SQLite) vs Letta**
+
+| Критерий | mem0 + Qdrant (выбран) | Hand-rolled (Chroma + SQLite) | Letta (MemGPT) |
+|----------|:----------------------:|:-----------------------------:|:--------------:|
+| Lifecycle памяти | add / search / delete / delete_all из коробки | Писать самим: эмбеддинги → Chroma, метаданные → SQLite, синхронизация | Встроен, но сложный (OS-архитектура) |
+| Эмбеддинги | Встроены (OpenAI / any) | Нужно подключать отдельно (sentence-transformers / OpenAI API) | Встроены |
+| Фильтрация по user_id | Да (metadata filters) | Нужно реализовать (фильтр в Chroma + JOIN в SQLite) | Да (организационный уровень) |
+| Персистентность | Диск (Qdrant embedded) | Диск (Chroma + SQLite файлы) | Диск |
+| Забывание по запросу | `search → delete` из коробки | Нужно писать: найти в Chroma → удалить из Chroma + SQLite | Встроено |
+| Забывание всех данных | `delete_all(user_id)` | Удалить из Chroma по фильтру + из SQLite | Встроено |
+| Удаление дублирующихся фактов | Нет (нужно добавлять самим) | Полный контроль | Частично (саморедактирование) |
+| Зависимости | 1 библиотека (mem0ai) | ChromaDB + sentence-transformers + SQLite/PostgreSQL | Letta SDK |
+| Сложность интеграции | Низкая (обёртка в 30 строк) | Средняя (нужно связать 2–3 системы) | Высокая (свой runtime) |
+| Документация и сообщество | Хорошая (Growing, 15k+ GitHub stars) | Средняя (Chroma — хорошо, SQLite — хорошо, связка — нет) | Хорошая, но специфичная |
+| Лицензия | Apache 2.0 | Apache 2.0 (Chroma) + MIT (SQLite) | Apache 2.0 |
+
+**Почему mem0:**
+- **add / search / delete / delete_all** из коробки — не нужно писать и отлаживать связку Chroma + SQLite.
+- **Встроенные эмбеддинги** через OpenAI API — не нужно управлять ещё одной моделью.
+- **Фильтрация по user_id** на уровне storage — тенантная изоляция бесплатно.
+- **Забывание** — `search → delete` одной командой, без ручного удаления из двух БД.
+- Hand-rolled (Chroma + SQLite) — это больше кода для той же функциональности, без выигрыша в гибкости для MVP.
 
 **Инфраструктура:**
 
@@ -440,15 +462,15 @@ agent.forget(user_id, "all")
 | Трекинг | W&B | Логирование прогонов бенчмарка | Бесплатно для инди-проектов, удобные дашборды |
 | Логирование | logging (Python stdlib) | Запись всех действий в файл | Zero дополнительных зависимостей |
 
-**Trade-off таблица:**
+**Trade-off таблица (сводка всех ключевых решений):**
 
-| Решение | Альтернатива | Почему выбрали |
-|---------|-------------|----------------|
-| mem0 | Hand-rolled (Chroma + LangChain) | mem0 даёт готовый lifecycle памяти (add, search, delete, delete_all) + встроенные эмбеддинги + фильтрацию |
-| OpenRouter free | Self-hosted (Ollama) | Не требуется GPU, быстрый старт, гибкость смены модели |
-| CLI (Rich) | WebUI (Streamlit/Gradio) | Быстрее разработать для MVP; WebUI — следующий шаг |
-| Qdrant embedded | Qdrant server / Chroma | Встроен в mem0, не требует отдельного процесса |
-| LLM-based extraction | Rule-based (regex/NER) | Гибче, понимает контекст, не требует разметки данных |
+| Решение | Альтернативы | Почему выбрали |
+|---------|--------------|----------------|
+| **mem0** | Hand-rolled (Chroma + SQLite), Letta | Готовый lifecycle памяти (add/search/delete/delete_all), встроенные эмбеддинги, фильтрация по user_id. Hand-rolled = больше кода без выигрыша. Letta = оверкилл для MVP |
+| **OpenRouter** | Self-hosted (Ollama/vLLM), managed API (OpenAI/Azure) | Free-модели, 0 инфраструктуры, быстрый старт. Self-hosted отложен до production (10k MAU) |
+| **CLI (Rich)** | WebUI (Streamlit, Gradio, React) | Скорость разработки. Rich CLI = часы, WebUI = дни. WebUI запланирован на следующий спринт |
+| **Qdrant embedded** | Qdrant server, Chroma, pgvector | Встроен в mem0 — ноль конфигурации. При масштабировании — Qdrant Cloud |
+| **LLM-based extraction** | Rule-based (regex / NER / spaCy) | Гибче, понимает контекст, легко добавлять новые типы памяти. Rule-based потребует разметки тысяч примеров для той же полноты |
 
 #### 4.2. Описание инфраструктуры и масштабируемости
 
