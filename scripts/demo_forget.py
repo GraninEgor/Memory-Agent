@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""
-Demo: User-controlled forgetting.
-Shows targeted forget and full memory deletion.
-"""
 from src.agent import MindlyAgent
 from src.logger import logger
 

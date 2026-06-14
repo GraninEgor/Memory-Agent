@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""
-Demo: Cross-session recall.
-Shows that the agent remembers facts from previous sessions.
-"""
 import time
 from src.agent import MindlyAgent
 from src.logger import logger

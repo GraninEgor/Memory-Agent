@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""
-Demo: Tenant isolation.
-Shows that User A's memories are not visible to User B.
-"""
 from src.agent import MindlyAgent
 from src.logger import logger
 

@@ -109,16 +109,10 @@ def run_cli():
     while True:
         _flush_stdin()
         try:
-            user_input = Prompt.ask(f"[bold]{user_id}[/bold]")
+            user_input = input(f"{user_id}> ")
         except (EOFError, KeyboardInterrupt):
             console.print("\n[red]Goodbye![/red]")
             break
-        except UnicodeDecodeError:
-            try:
-                user_input = input(f"{user_id}> ")
-            except (EOFError, KeyboardInterrupt):
-                console.print("\n[red]Goodbye![/red]")
-                break
 
         if not user_input.strip():
             continue
