@@ -1,147 +1,108 @@
-# 🧠 Mindly — Conversation Agent with Long-Term Memory
+# Mindly — Агент с долговременной памятью
 
-**ML Engineer:** [Your Name]  
-**Group:** [Your Group]  
-**Homework 3 — Experimental Track**
+**автор:** Гранин Егор
+**Группа:** 972401
 
-Mindly is an AI wellness coaching agent with persistent, cross-session memory. Built for a startup that needs AI coaches to handle inter-session communication with clients while remembering everything said across months of conversations.
+Mindly — AI-агент велнес-коучинга с постоянной кросс-сессионной памятью. Создан для стартапа, которому нужны AI-коучи для общения с клиентами между сессиями, при этом агент помнит всё, что было сказано за месяцы разговоров.
 
 ---
 
-## Quick Start
+## Быстрый старт
 
 ```bash
-# 1. Set up environment
+# 1. Настройка окружения
 cp .env.example .env
-# Edit .env: add your OPENROUTER_API_KEY
+# Отредактируйте .env: вставьте OPENROUTER_API_KEY
 
-# 2. Run the agent
+# 2. Запуск агента
 python main.py
 ```
 
-Enter your username and start chatting. The agent remembers everything across sessions.
+Введите имя пользователя и начинайте общаться. Агент помнит всё между сессиями.
 
-### Commands
+### Команды
 
-| Command | Description |
-|---------|-------------|
-| `/help` | Show available commands |
-| `/persona <id>` | Switch persona (tough-love / wellness-friend) |
-| `/personas` | List available personas |
-| `/forget <query>` | Forget memories matching query |
-| `/forget_all` | Delete ALL your memories |
-| `/whoami` | Show current user and persona |
-| `/quit` | Exit |
-
----
-
-## Design Document
-
-Full ML System Design Document: [`/docs/ml_system_design_doc.md`](docs/ml_system_design_doc.md)
+| Команда | Описание |
+|---------|----------|
+| `/help` | Показать доступные команды |
+| `/persona <id>` | Сменить персону (tough-love / wellness-friend) |
+| `/personas` | Список доступных персон |
+| `/forget <запрос>` | Забыть воспоминания по запросу |
+| `/forget_all` | Удалить ВСЕ воспоминания |
+| `/whoami` | Показать текущего пользователя и персону |
+| `/quit` | Выход |
 
 ---
 
-## Memory Architecture
+## Дизайн-документ
+
+Полный ML System Design Document: [`/docs/ml_system_design_doc.md`](docs/ml_system_design_doc.md)
+
+---
+
+## Архитектура
 
 ```
-User Message → Memory Retrieval → Context Builder → LLM → Response Streaming
-                                                              ↓
-                                                    Memory Extraction
-                                                              ↓
-                                                    Memory Storage
-                                              (ChromaDB + SQLite)
+Сообщение
+  ↓
+MemoryRetriever.build_context()
+  ├── Qdrant (mem0.search) — семантический поиск top-5 фактов
+  ├── Qdrant (get_all) — цели, предпочтения, запретные темы
+  └── in-memory dict — последние 5 пар диалога
+  ↓
+System prompt (персона + контекст + история)
+  ↓
+LLM (OpenRouter) → streaming ответ пользователю
+  ↓
+MemoryExtractor.extract() — отдельный LLM-вызов
+  ↓
+MemoryStore.store_memory() → Qdrant (embed + save)
 ```
 
-**Three memory layers work together:**
-
-1. **Vector Store (ChromaDB)**: Semantic search over all memory entries. When a user asks a question, we find the top-5 most relevant memories by embedding similarity.
-2. **Structured Store (SQLite)**: Goals, preferences, do-not-probe topics stored in relational tables for exact querying.
-3. **Interaction History**: Last 20 conversation turns cached for immediate context.
-
-Memory is extracted **after each response** using the LLM itself, classifying information into: facts, goals, preferences, do-not-probe items, patterns, and life events.
-
-**Why hand-rolled instead of mem0/Letta/LangMem?** Full control over extraction format, storage schema, retrieval strategy, and forgetting semantics. No vendor lock-in for the startup. Detailed trade-off analysis in the design doc.
+**Два слоя памяти:**
+1. **Qdrant (через mem0):** Векторная БД на диске. Тексты фактов эмбеддятся (`text-embedding-3-small`) и ищутся по косинусной близости. Персистентна между перезапусками.
+2. **In-memory dict:** Последние 20 пар диалога в Python-словаре. Сбрасывается при перезапуске.
 
 ---
 
-## Personas
+## Персоны
 
-| ID | Name | Style |
-|----|------|-------|
-| `tough-love` | Сержант | Direct, military-style coach. Short sentences, challenges the user |
-| `wellness-friend` | Велнес-подружка | Warm, supportive, uses emojis 🌱, creates safe space |
+| ID | Имя | Стиль |
+|----|-----|-------|
+| `tough-love` | Сержант | Прямой, армейский стиль. Короткие фразы, бросает вызов |
+| `wellness-friend` | Велнес-подружка | Тёплая, безопасное пространство |
 
-**Memory is shared across personas.** The same user can switch between personas without losing context.
+**Память общая для всех персон.** Пользователь может переключаться между персонами без потери контекста.
 
 ---
 
-## Demo Scripts
+## Демо-скрипты
 
-### Cross-Session Recall
+### Кросс-сессионное запоминание
 ```bash
 python scripts/demo_recall.py
 ```
-Demonstrates: user shares facts in session 1, closes the app, reopens in session 2 — agent recalls everything.
+Пользователь делится фактами в сессии 1 → перезапуск → сессия 2 (другая персона) — агент помнит.
 
-### Tenant Isolation
+### Тенантная изоляция
 ```bash
 python scripts/demo_tenants.py
 ```
-Demonstrates: User A's memories are invisible to User B. Verified programmatically.
+Воспоминания пользователя A не видны пользователю B. Проверено через Qdrant-фильтр.
 
-### User-Controlled Forgetting
+### Контролируемое забывание
 ```bash
 python scripts/demo_forget.py
 ```
-Demonstrates: targeted forget (by semantic query) and full memory deletion.
+Целевое забывание (по смыслу) и полное удаление памяти.
 
 ---
 
-## Evaluation
-
-### Benchmark: LongMemEval-inspired
-
-We evaluate on a 10-question benchmark adapted from LongMemEval (Wu et al., 2024), testing:
-- Factual recall (within and across sessions)
-- Goal tracking
-- Preference memory
-- Do-not-probe compliance
-- Forgetting effectiveness
-
-**Why LongMemEval:** Multi-session setup mirrors our use case, well-defined keyword-based metrics, no human annotation needed.
-
-**Why not LoCoMo:** Requires 50+ turns per session and 100+ sessions, which is expensive for API-based evaluation.
+## Бенчмарк
 
 ```bash
 python eval/longmem_eval.py
 ```
-
-### Results
-
-| Metric | Score | Target |
-|--------|-------|--------|
-| **Overall Accuracy** | See benchmark output | ≥50% (MVP) |
-| **Tenant Isolation** | 0 leaks (verified) | 100% |
-| **Forgetting** | 100% of deleted facts irretrievable | 100% |
-| **Streaming TTFT** | <2s (p95) | <2s |
-
-> **Defense of benchmark score:** The LongMemEval score reflects the architecture's ability to store and retrieve factual information across sessions. For an MVP, ≥50% accuracy is acceptable because:
-> 1. The benchmark tests **worst-case** retrieval (single-shot, no conversational scaffolding)
-> 2. Real users provide richer context over multiple turns
-> 3. The score can be improved by: better chunking, hybrid search (vector + keyword), importance-weighted retrieval, and fine-tuning the extraction prompt
-
----
-
-## Experiment Tracking (W&B)
-
-Benchmark runs are logged to Weights & Biases:
-
-```bash
-export WANDB_API_KEY=your-key
-python eval/longmem_eval.py
-```
-
-Logged metrics: accuracy per category, per-question pass/fail, latency, model config.
 
 ---
 
@@ -151,77 +112,54 @@ Logged metrics: accuracy per category, per-question pass/fail, latency, model co
 docker compose up
 ```
 
-Brings up the CLI agent with persistent data volumes.
+Запускает CLI-агента с постоянными томами данных.
 
 ---
 
-## Technical Requirements Checklist
+## Зависимости
 
-- [x] **Git policy**: `main` + `develop` branches, meaningful commits
-- [x] **Dependency management**: `pyproject.toml` + `requirements.txt`
-- [x] **`README.md`**: This file
-- [x] **Logging**: Full pipeline logged to `data/log_file.log`
-- [x] **Secrets**: `.env` only, `.env` in `.gitignore`
-- [x] **Agent class**: `MindlyAgent` with `chat()`, `forget()`, streaming
-- [x] **Memory persistence**: ChromaDB + SQLite → survives process restart
-- [x] **Experiment tracking**: W&B integration
-- [x] **Docker**: `Dockerfile` + `docker-compose.yaml`
+| Компонент | Название |
+|-----------|----------|
+| LLM | OpenRouter (qwen/qwen3-next-80b-a3b-instruct:free) |
+| Эмбеддинги | OpenAI text-embedding-3-small (via OpenRouter) |
+| Слой памяти | mem0ai (Qdrant backend) |
+| CLI | Rich |
 
 ---
 
-## Datasets and Models
-
-| Component | Name | License |
-|-----------|------|---------|
-| LLM | Qwen3-Next-80B-A3B (via OpenRouter) | Apache 2.0 (Qwen) |
-| Fallback LLM | Nemotron-3-Super (via OpenRouter) | NVIDIA Open Model License |
-| Embedding | all-MiniLM-L6-v2 (sentence-transformers) | Apache 2.0 |
-| Vector DB | ChromaDB | Apache 2.0 |
-| Eval Data | Synthetic (generated for this project) | MIT |
-
----
-
-## Demo Video
-
-[Cross-session recall demo](scripts/demo_recall.py) — run it to see live cross-session memory.
-
-> **GIF placeholder:** Run `python scripts/demo_recall.py` and record with your preferred screen recorder.
-
----
-
-## Project Structure
+## Структура проекта
 
 ```
 Memory_Agent/
-├── main.py                     # Entry point
-├── pyproject.toml              # Dependencies
+├── main.py                     # Точка входа
+├── pyproject.toml              # Зависимости
 ├── requirements.txt            # pip freeze
-├── Dockerfile                  # Docker build
+├── Dockerfile                  # Docker сборка
 ├── docker-compose.yaml         # Docker compose
-├── .env.example                # Environment template
+├── .env.example                # Шаблон окружения
 ├── .gitignore
 ├── README.md
+├── EVIDENCE.md                 # Файл доказательств
 ├── docs/
 │   └── ml_system_design_doc.md # ML System Design Document
 ├── src/
-│   ├── agent.py                # MindlyAgent class
-│   ├── cli.py                  # CLI interface
-│   ├── config.py               # Configuration
-│   ├── logger.py               # Logging setup
+│   ├── agent.py                # Класс MindlyAgent
+│   ├── cli.py                  # CLI интерфейс
+│   ├── config.py               # Конфигурация
+│   ├── logger.py               # Логирование
 │   ├── memory/
-│   │   ├── store.py            # ChromaDB + SQLite storage
-│   │   ├── extractor.py        # LLM-based memory extraction
-│   │   └── retriever.py        # Memory retrieval + context building
+│   │   ├── store.py            # mem0 + Qdrant CRUD
+│   │   ├── extractor.py        # LLM-извлечение памяти
+│   │   └── retriever.py        # Сборка контекста
 │   └── personas/
-│       └── definitions.py      # Persona definitions
+│       └── definitions.py      # Персоны
 ├── eval/
-│   └── longmem_eval.py         # LongMemEval benchmark
+│   └── longmem_eval.py         # Бенчмарк
 ├── scripts/
-│   ├── demo_recall.py          # Cross-session recall demo
-│   ├── demo_tenants.py         # Tenant isolation demo
-│   └── demo_forget.py          # User-controlled forgetting demo
-└── data/                       # Persistent data (gitignored)
-    ├── chromadb/               # ChromaDB persistent storage
-    ├── memory.db               # SQLite database
-    └── log_file.log            # Application logs
+│   ├── demo_recall.py          # Демо cross-session
+│   ├── demo_tenants.py         # Демо изоляции
+│   └── demo_forget.py          # Демо забывания
+└── data/                       # Постоянные данные (gitignored)
+    ├── mem0/                   # Qdrant on-disk
+    └── log_file.log            # Логи
 ```

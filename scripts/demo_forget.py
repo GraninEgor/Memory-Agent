@@ -4,6 +4,7 @@ Demo: User-controlled forgetting.
 Shows targeted forget and full memory deletion.
 """
 from src.agent import MindlyAgent
+from src.logger import logger
 
 
 def main():
@@ -13,9 +14,13 @@ def main():
     print("=" * 60)
     print("MINDLY — User-Controlled Forgetting Demo")
     print("=" * 60)
+    logger.info("=" * 60)
+    logger.info("FORGET DEMO START")
+    logger.info("=" * 60)
 
     # Share information
     print("\n--- Sharing information ---\n")
+    logger.info("--- Storing test memories ---")
     messages = [
         "Привет! Меня зовут Дмитрий, я работаю в банке.",
         "Недавно я поссорился с братом, это меня очень расстраивает.",
@@ -34,7 +39,9 @@ def main():
 
     # Target forgetting: forget about the fight with brother
     print("\n--- Targeted forget: 'забудь про ссору с братом' ---\n")
+    logger.info("--- FORGET: targeted deletion 'ссора с братом' ---")
     agent.forget(user_id, "ссора с братом")
+    logger.info("--- TARGETED FORGET EXECUTED ---")
     print("✓ Forget command executed\n")
 
     # Verify: should not mention the fight
@@ -44,7 +51,9 @@ def main():
 
     # Full memory deletion
     print("\n--- Full memory deletion ---\n")
+    logger.info("--- FORGET: full memory deletion ---")
     agent.forget(user_id, "all")
+    logger.info("--- FULL FORGET EXECUTED ---")
     print("✓ All memory deleted\n")
 
     # Verify: should know nothing
@@ -53,6 +62,9 @@ def main():
     print(f"Agent: {response[:200]}...\n")
 
     agent.store.close()
+    logger.info("=" * 60)
+    logger.info("FORGET DEMO END")
+    logger.info("=" * 60)
     print("Demo complete.")
 
 

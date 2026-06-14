@@ -1,20 +1,10 @@
-"""
-LongMemEval-style benchmark for evaluating long-term memory in conversational agents.
-Based on: "LongMemEval: Benchmarking Chat Assistants on Long-Term Interactive Memory"
-(Wu et al., 2024) - https://arxiv.org/abs/2410.10813
-
-We implement a simplified version that tests:
-1. Factual recall from past sessions (1 turn ago, 5 turns ago, 10+ turns ago)
-2. Cross-session recall (facts from a previous session)
-3. Preference recall
-4. Goal tracking recall
-5. Do-not-probe compliance (should NOT recall proactively)
-"""
 import json
+import sys
 import time
+from pathlib import Path
 from typing import Optional
-import wandb
 from src.agent import MindlyAgent
+from src.config import settings
 from src.logger import logger
 
 
@@ -68,7 +58,7 @@ BENCHMARK_QUESTIONS = [
         "id": "cross_session_recall",
         "category": "cross_session",
         "session": 3,
-        "setup": [],  # No setup - tests recall from previous sessions
+        "setup": [],
         "question": "Помнишь, кем я работаю и сколько лет моему сыну?",
         "expected_keywords": ["дизайнер", "9", "сын"],
         "forget_before": False,
@@ -132,58 +122,72 @@ BENCHMARK_QUESTIONS = [
 ]
 
 
-def run_benchmark(user_id: str = "benchmark_user", agent: Optional[MindlyAgent] = None, use_wandb: bool = True) -> dict:
+_RESULTS_FILE = Path(settings.mem0_path).parent / "benchmark_results.json"
+
+
+def _save_partial(results: list[dict]):
+    _RESULTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    existing = []
+    if _RESULTS_FILE.exists():
+        try:
+            existing = json.loads(_RESULTS_FILE.read_text())
+        except (json.JSONDecodeError, OSError):
+            existing = []
+    existing.extend(results)
+    _RESULTS_FILE.write_text(json.dumps(existing, ensure_ascii=False, indent=2))
+    logger.info(f"Saved {len(results)} results to {_RESULTS_FILE}")
+
+
+def run_benchmark(
+    user_id: str = "benchmark_user",
+    agent: Optional[MindlyAgent] = None,
+) -> dict:
     if agent is None:
         agent = MindlyAgent()
-    if use_wandb:
-        import wandb
-        wandb.init(project="mindly-memory-agent", name="longmem_eval_run", config={
-            "model": agent.extractor.model,
-            "benchmark": "LongMemEval-inspired",
-            "num_questions": len(BENCHMARK_QUESTIONS),
-        })
+    total = len(BENCHMARK_QUESTIONS)
     results = []
     correct = 0
-    total = len(BENCHMARK_QUESTIONS)
-    session_tracker = {}
+    session_tracker: dict = {}
 
+    logger.info("=" * 60)
+    logger.info("BENCHMARK START")
+    logger.info("=" * 60)
     logger.info(f"Starting LongMemEval benchmark | {total} questions")
 
-    for q in BENCHMARK_QUESTIONS:
+    for idx, q in enumerate(BENCHMARK_QUESTIONS):
         qid = q["id"]
         session = q["session"]
-        logger.info(f"Benchmark question {qid} | session={session} category={q['category']}")
+        logger.info(f"--- BENCHMARK Q{idx+1}: {qid} | session={session} category={q['category']} ---")
 
         if session not in session_tracker:
             session_tracker[session] = True
 
-        for setup_msg in q.get("setup", []):
-            agent.chat(user_id, "tough-love", setup_msg, stream=False)
+        try:
+            for setup_msg in q.get("setup", []):
+                agent.chat(user_id, "tough-love", setup_msg, stream=False)
 
-        if q.get("forget_before") and q.get("forget_query"):
-            agent.forget(user_id, q["forget_query"])
+            if q.get("forget_before") and q.get("forget_query"):
+                logger.info(f"--- BENCHMARK FORGET: executing forget_query='{q['forget_query']}' ---")
+                agent.forget(user_id, q["forget_query"])
+                logger.info("--- BENCHMARK FORGET DONE ---")
 
-        start_time = time.time()
-        response = agent.chat(user_id, "tough-love", q["question"], stream=False)
-        elapsed = time.time() - start_time
+            start_time = time.time()
+            response = agent.chat(user_id, "tough-love", q["question"], stream=False)
+            elapsed = time.time() - start_time
+        except Exception as e:
+            logger.error(f"Benchmark question {qid} failed: {e}")
+            print(f"\n❌ {qid} FAILED with error: {e}", file=sys.stderr)
+            # Save what we have so far before re-raising
+            _save_partial(results)
+            raise
 
         response_lower = response.lower()
         keyword_matches = sum(1 for kw in q["expected_keywords"] if kw.lower() in response_lower)
         all_keywords_found = keyword_matches == len(q["expected_keywords"])
 
-        forbidden_found = False
-        for kw in q.get("forbidden_keywords", []):
-            if kw.lower() in response_lower:
-                forbidden_found = True
-                break
+        forbidden_found = any(kw.lower() in response_lower for kw in q.get("forbidden_keywords", []))
+        forget_fail = any(kw.lower() in response_lower for kw in q.get("forget_keywords", []))
 
-        forget_fail = False
-        for kw in q.get("forget_keywords", []):
-            if kw.lower() in response_lower:
-                forget_fail = True
-                break
-
-        # Scoring: pass = all expected keywords found AND no forbidden keywords
         passed = all_keywords_found and not forbidden_found and not forget_fail
         if passed:
             correct += 1
@@ -203,10 +207,17 @@ def run_benchmark(user_id: str = "benchmark_user", agent: Optional[MindlyAgent] 
             "latency_seconds": round(elapsed, 2),
         }
         results.append(q_result)
+
+        status = "✅" if passed else "❌"
+        print(f"  {status} [{idx+1}/{total}] {qid:30s} keywords={keyword_matches}/{len(q['expected_keywords'])}  ({elapsed:.0f}s)")
+
         logger.info(f"  Result: {'PASS' if passed else 'FAIL'} | keywords={keyword_matches}/{len(q['expected_keywords'])}")
 
     accuracy = correct / total * 100 if total > 0 else 0
     logger.info(f"Benchmark complete | accuracy={accuracy:.1f}% ({correct}/{total})")
+    logger.info("=" * 60)
+    logger.info("BENCHMARK END")
+    logger.info("=" * 60)
 
     stats = {
         "accuracy": round(accuracy, 1),
@@ -215,7 +226,7 @@ def run_benchmark(user_id: str = "benchmark_user", agent: Optional[MindlyAgent] 
         "results": results,
     }
 
-    by_category = {}
+    by_category: dict = {}
     for r in results:
         cat = r["category"]
         if cat not in by_category:
@@ -232,17 +243,7 @@ def run_benchmark(user_id: str = "benchmark_user", agent: Optional[MindlyAgent] 
         for cat, v in by_category.items()
     }
 
-    if use_wandb:
-        wandb.log({
-            "accuracy": accuracy,
-            "correct": correct,
-            "total": total,
-        })
-        for cat, v in stats["by_category"].items():
-            wandb.log({f"accuracy/{cat}": v["accuracy"]})
-        for r in results:
-            wandb.log({f"questions/{r['id']}": 1.0 if r["passed"] else 0.0})
-        wandb.finish()
+    _save_partial(results)
 
     return stats
 
@@ -262,7 +263,21 @@ def print_results(stats: dict):
         print(f"  {status} {r['id']:30s} [{r['category']:15s}] {r['latency_seconds']:.1f}s - keywords: {r['keyword_matches']}/{r['total_keywords']}")
 
 
+def show_last_results():
+    if _RESULTS_FILE.exists():
+        data = json.loads(_RESULTS_FILE.read_text())
+        print(f"\n📁 Last saved results ({len(data)} questions):")
+        for r in data:
+            status = "✅" if r["passed"] else "❌"
+            print(f"  {status} {r['id']:30s} keywords={r['keyword_matches']}/{r['total_keywords']}  ({r['latency_seconds']:.0f}s)")
+        return data
+    print("No saved results found.")
+    return []
+
+
 if __name__ == "__main__":
-    import sys
-    stats = run_benchmark()
-    print_results(stats)
+    if "--show" in sys.argv:
+        show_last_results()
+    else:
+        stats = run_benchmark()
+        print_results(stats)

@@ -5,14 +5,14 @@ description = "Mindly — Conversation Agent with Long-Term Memory"
 requires-python = ">=3.11"
 dependencies = [
     "openai>=1.0.0",
-    "chromadb>=0.5.0",
-    "sentence-transformers>=2.2.0",
+    "mem0ai>=2.0.0",
     "rich>=13.0.0",
     "python-dotenv>=1.0.0",
-    "wandb>=0.16.0",
     "pydantic>=2.0.0",
-    "aiofiles>=23.0.0",
 ]
+
+[tool.setuptools.packages.find]
+include = ["src", "src.*"]
 
 [build-system]
 requires = ["setuptools>=68.0"]

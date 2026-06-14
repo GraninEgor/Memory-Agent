@@ -5,6 +5,7 @@ Shows that the agent remembers facts from previous sessions.
 """
 import time
 from src.agent import MindlyAgent
+from src.logger import logger
 
 
 def main():
@@ -14,8 +15,12 @@ def main():
     print("=" * 60)
     print("MINDLY — Cross-Session Recall Demo")
     print("=" * 60)
+    logger.info("=" * 60)
+    logger.info("CROSS-SESSION RECALL DEMO START")
+    logger.info("=" * 60)
 
     print("\n--- Session 1: User shares personal information ---\n")
+    logger.info("--- SESSION 1 START: storing memories ---")
     messages_s1 = [
         "Привет! Меня зовут Алексей.",
         "Я работаю архитектором, в последнее время много стресса на работе.",
@@ -27,13 +32,11 @@ def main():
         response = agent.chat(user_id, "wellness-friend", msg, stream=False)
         print(f"Agent: {response[:150]}...\n")
         time.sleep(0.5)
+    logger.info("--- SESSION 1 END ---")
 
-    print("\n--- Session 2: Closing and reopening (simulated with new agent instance) ---\n")
-    agent.store.close()
-
-    # Simulate a new session
-    agent2 = MindlyAgent()
-    print("--- Session 2: Agent should remember Session 1 ---\n")
+    print("\n--- Session 2: Agent should remember Session 1 ---\n")
+    logger.info("--- SESSION 2 START: cross-session recall ---")
+    logger.info("Agent persona switched: wellness-friend → tough-love (shared memory)")
     messages_s2 = [
         "Привет! Это снова я. Помнишь меня?",
         "Что ты знаешь обо мне и моей семье?",
@@ -41,13 +44,17 @@ def main():
     ]
     for msg in messages_s2:
         print(f"User: {msg}")
-        response = agent2.chat(user_id, "tough-love", msg, stream=False)
+        response = agent.chat(user_id, "tough-love", msg, stream=False)
         print(f"Agent: {response[:200]}...\n")
         time.sleep(0.5)
+    logger.info("--- SESSION 2 END ---")
 
     # Cleanup
-    agent2.forget(user_id, "all")
-    agent2.store.close()
+    agent.forget(user_id, "all")
+    agent.store.close()
+    logger.info("=" * 60)
+    logger.info("CROSS-SESSION RECALL DEMO END")
+    logger.info("=" * 60)
     print("Demo complete. Memory cleaned up.")
 
 
