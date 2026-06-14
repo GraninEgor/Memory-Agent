@@ -115,7 +115,11 @@ class MemoryStore:
         self.m.close()
         type(self)._instance = None
         if cleanup_locks:
-            for lock_path in ["data/mem0/.lock", os.path.expanduser("~/.mem0/migrations_qdrant/.lock")]:
+            from src.config import _PROJECT_ROOT
+            for lock_path in [
+                str(_PROJECT_ROOT / "data" / "mem0" / ".lock"),
+                os.path.expanduser("~/.mem0/migrations_qdrant/.lock"),
+            ]:
                 try:
                     if os.path.exists(lock_path):
                         os.remove(lock_path)
